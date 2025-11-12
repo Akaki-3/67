@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>defalt</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-core"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs-converter"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/hand-pose-detection"></script>
+    <style>
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: black;
+        color: white;
+        font-family: sans-serif;
+        text-align: center;
+      }
+      video,
+      canvas {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        object-fit: cover;
+        /* no horizontal mirror so on-screen left/right matches real world */
+        transform: none;
+      }
+      #output {
+        position: absolute;
+        top: 25px;
+        width: 100%;
+        font-size: 2.5em;
+        text-shadow: 0 0 25px #00ff99;
+      }
+      .boom67 {
+        position: absolute;
+        font-size: 4em;
+        color: #ff0000 linear-gradient(45deg, #7b00ff, #ffff00);
+
+        animation: float 1.5s linear infinite;
+        pointer-events: none;
+      }
+      @keyframes float {
+        from {
+          transform: translateY(0);
+        }
+        to {
+          transform: translateY(-100vh);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <video id="webcam" autoplay playsinline></video>
+    <canvas id="overlay"></canvas>
+    <div id="output">Loading...</div>
+
+    <script>
+      const video = document.getElementById("webcam");
+      const overlay = document.getElementById("overlay");
+      const ctx = overlay.getContext("2d");
+      const output = document.getElementById("output");
+
+      let detector;
+      let lastTriggered = 0;
+
+      async function setupCamera() {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: 640, height: 480 },
+          audio: false,
+        });
+        video.srcObject = stream;
+        return new Promise((resolve) => {
+          video.onloadedmetadata = () => resolve(video);
+        });
+      }
+
+      function countFingers(landmarks, handedness) {
+        const tips = [8, 12, 16, 20];
+        const pip = [6, 10, 14, 18];
+        let count = 0;
+
+        if (handedness === "Right") {
+          if (landmarks[4].x < landmarks[3].x) count++;
+        } else {
+          if (landmarks[4].x > landmarks[3].x) count++;
+        }
+
+        for (let i = 0; i < 4; i++) {
+          if (landmarks[tips[i]].y < landmarks[pip[i]].y) count++;
+        }
+        return count;
+      }
+
+      function trigger67() {
+        for (let i = 0; i < 80; i++) {
+          const span = document.createElement("span");
+          span.textContent = "67";
+          span.className = "boom67";
+          span.style.left = Math.random() * 100 + "vw";
+          span.style.top = Math.random() * 100 + "vh";
+          span.style.fontSize = 2 + Math.random() * 3 + "em";
+          document.body.appendChild(span);
+        }
+        setTimeout(() => {
+          document.querySelectorAll(".boom67").forEach((e) => e.remove());
+        }, 2000);
+      }
+
+      async function detectHands() {
+        const hands = await detector.estimateHands(video, {
+          flipHorizontal: false, //change to true if you want mirror effect
+        });
+        overlay.width = video.videoWidth;
+        overlay.height = video.videoHeight;
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+        let rightNum = 0;
+        let leftNum = 0;
+        let rightY = null;
+        let leftY = null;
+
+        if (hands.length > 0) {
+          hands.forEach((h) => {
+            const lm = h.keypoints;
+            const handedness = h.handedness || "Unknown";
+            const fingerCount = countFingers(lm, handedness);
+
+            const avgY = lm.reduce((a, p) => a + p.y, 0) / lm.length;
+
+            const color = handedness === "Right" ? "#ff0066" : "#00ff99";
+            ctx.fillStyle = color;
+            ctx.strokeStyle = color;
+
+            lm.forEach((p) => {
+              ctx.beginPath();
+              ctx.arc(p.x, p.y, 5, 0, 2 * Math.PI);
+              ctx.fill();
+            });
+
+            const connections = [
+              [0, 1],
+              [1, 2],
+              [2, 3],
+              [3, 4],
+              [0, 5],
+              [5, 6],
+              [6, 7],
+              [7, 8],
+              [5, 9],
+              [9, 10],
+              [10, 11],
+              [11, 12],
+              [9, 13],
+              [13, 14],
+              [14, 15],
+              [15, 16],
+              [13, 17],
+              [17, 18],
+              [18, 19],
+              [19, 20],
+              [0, 17],
+            ];
+            ctx.lineWidth = 2;
+            connections.forEach(([a, b]) => {
+              ctx.beginPath();
+              ctx.moveTo(lm[a].x, lm[a].y);
+              ctx.lineTo(lm[b].x, lm[b].y);
+              ctx.stroke();
+            });
+
+            if (handedness === "Right") {
+              rightNum = fingerCount;
+              rightY = avgY;
+            } else {
+              leftNum = fingerCount;
+              leftY = avgY;
+            }
+          });
+        }
+
+        const sum = rightNum + leftNum;
+        output.textContent = `Right ${rightNum} + Left ${leftNum} = ${sum}`;
+
+        if (leftY && rightY) {
+          const diff = Math.abs(leftY - rightY);
+          if (diff > 80 && Date.now() - lastTriggered > 3000) {
+            lastTriggered = Date.now();
+            trigger67();
+          }
+        }
+
+        requestAnimationFrame(detectHands);
+      }
+
+      async function init() {
+        await setupCamera();
+        video.play();
+
+        detector = await handPoseDetection.createDetector(
+          handPoseDetection.SupportedModels.MediaPipeHands,
+          {
+            runtime: "mediapipe",
+            solutionPath: "https://cdn.jsdelivr.net/npm/@mediapipe/hands",
+          }
+        );
+        requestAnimationFrame(detectHands);
+      }
+
+      init();
+    </script>
+  </body>
+</html>
